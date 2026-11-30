@@ -59,6 +59,19 @@ export function extractServiceKeys(html) {
   return { encoding, decoding };
 }
 
+/**
+ * 신청 상세 화면의 숨은 칸 input#ServiceKey 에서 키를 읽는다(2026-12 실제 포털에서 확인한 배치).
+ * @param {string} html
+ * @returns {{ encoding: string|null, decoding: string|null } | null}
+ */
+export function extractDetailServiceKey(html) {
+  const tag = String(html || '').match(/<input\b[^>]*?\sid\s*=\s*["']ServiceKey["'][^>]*>/i)?.[0];
+  const value = decodeEntities(tag?.match(/\svalue\s*=\s*["']([^"']*)["']/i)?.[1] || '').trim();
+  if (!value) return null;
+  if (value.includes('%')) return { encoding: value, decoding: safeDecode(value) };
+  return { encoding: encodeURIComponent(value), decoding: value };
+}
+
 // 일반 인증키(Decoding 형태) 의 허용 길이. 실제로는 보통 64~100자지만 포털 변경을 감안해 느슨하게 잡는다.
 export const KEY_MIN_LEN = 40;
 export const KEY_MAX_LEN = 200;

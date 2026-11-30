@@ -2,6 +2,14 @@
 
 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/) 형식, [SemVer](https://semver.org/lang/ko/) 를 따릅니다.
 
+## [Unreleased]
+
+### 고침 (실제 포털에서 확인)
+
+- `my_applications` 가 첫 쪽 10건만 읽던 문제: 목록의 쪽 번호를 따라가며 모두 읽습니다(41건 계정에서 41건 확인). 중간에 실패하면 `truncated: true`.
+- 인증키 자동 읽기(`apply_get_key`) 실패: 실제 포털은 신청 상세 화면의 숨은 칸 `input#ServiceKey` 에 키를 둡니다. 승인 항목의 상세 화면에서 읽도록 고쳤습니다.
+- 실제 포털에서 확인한 범위: 로그인 창 → 세션 확인, 신청 목록, 키 읽기·저장, 저장한 키로 API 1건 호출(resultCode 00). **활용신청 제출과 `use_api` 는 여전히 미검증**입니다.
+
 ## [2.3.0]
 
 핵심 흐름(검색 → 명세 → 신청 → 키 → 호출)을 한 번에 도는 `use_api` 도구와 CLI `use` 를 추가했습니다. 도구는 22개가 됩니다. **실제 포털은 미검증**(로컬 가짜 포털 + 헤드리스 Chromium, 목으로만 확인).

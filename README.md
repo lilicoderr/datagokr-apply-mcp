@@ -190,7 +190,7 @@ The flow Claude follows (each tool's description says what to do next):
 
 `apply_*` results carry a Korean `message`, an English `hint` and, when there is a follow-up step, a `next` field. A tool that throws returns `error` + `hint`.
 
-> **Not verified against the live portal yet.** Automatic key retrieval depends on the portal's My page markup and the portal URLs it tries were never checked against a real logged-in page. The extractor is only unit-tested on fixtures with fake keys. A value is saved only if it passes validation (Encoding decodes to Decoding, 40–200 chars, sane charset); otherwise nothing is saved. A different key already saved under the same name is never overwritten (the new one goes to `<name>-2`). **Fallback:** copy the general auth key from My page > Development account on data.go.kr and run `save_key`.
+> **Checked on the live portal (2026-12):** login check, the paged application list, reading and saving the key from an application's detail page, and one API call with that key. **Submitting an application was not re-checked.** Key retrieval depends on the portal's markup, so it can break when the pages change. A value is saved only if it passes validation (Encoding decodes to Decoding, 40–200 chars, sane charset); otherwise nothing is saved. A different key already saved under the same name is never overwritten (the new one goes to `<name>-2`). **Fallback:** copy the general auth key from My page > Development account on data.go.kr and run `save_key`.
 
 > Auto-apply works for **individual accounts and REST-type, auto-approved APIs**. LINK-type (external) and corporate-only APIs report "could not open the application form". Verified by applying for and getting 11 individual auto-approval APIs approved.
 
