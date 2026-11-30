@@ -54,6 +54,41 @@ function parseParamTable(tableHtml) {
   return rows;
 }
 
+// GW 방식 API 는 표 대신 페이지 안의 `swaggerJson`(Swagger 2.0)에 명세를 둔다. 기능(path)별 명세 목록으로 바꾼다.
+export function parseSwaggerOperations(html) {
+  const raw = String(html || '').match(/swaggerJson\s*=\s*`(\{[\s\S]*?\})`/)?.[1];
+  let doc;
+  try { doc = JSON.parse(raw ?? ''); } catch { return []; }
+  const root = `https://${doc.host || ''}${doc.basePath || ''}`.replace(/\/+$/, '');
+  if (!doc.host || !doc.paths) return [];
+  return Object.entries(doc.paths).flatMap(([route, methods]) => {
+    const get = methods?.get;
+    if (!get) return []; // call_api 는 GET 만 지원한다
+    return [{
+      id: route.replace(/^\//, ''),
+      name: cleanText(get.summary || get.description || route),
+      endpoint: root + route,
+      // 실제 포털은 요청 변수를 path 단계에 둔다. get 단계에 있으면 그것도 합친다. $ref 는 이름이 없어 건너뛴다.
+      request: [...(methods.parameters || []), ...(get.parameters || [])].filter((p) => p?.name).map((p) => ({
+        ko: cleanText(p.description), name: p.name, size: '', required: Boolean(p.required),
+        sample: String(p['x-example'] ?? p.example ?? p.default ?? ''), desc: cleanText(p.description),
+      })),
+      response: swaggerFields(get.responses?.['200']?.schema),
+    }];
+  });
+}
+
+// 응답 스키마에서 값이 들어 있는 칸(하위 속성이 없는 것)만 모은다.
+function swaggerFields(schema, out = [], depth = 0) {
+  if (depth > 8) return out;
+  for (const [name, prop] of Object.entries((schema?.items || schema)?.properties || {})) {
+    const inner = (prop.items || prop).properties;
+    if (inner && Object.keys(inner).length) swaggerFields(prop, out, depth + 1);
+    else if (!out.some((f) => f.name === name)) out.push({ name, ko: cleanText(prop.description) });
+  }
+  return out;
+}
+
 export function parseOpenApiPage(html) {
   const text = String(html || '');
   const title = cleanText((text.match(/<title>([\s\S]*?)<\/title>/) || [])[1] || '').split('|')[0].trim();
@@ -65,7 +100,10 @@ export function parseOpenApiPage(html) {
   const endpoint = info['요청주소'] || null;
   const detailPk = (text.match(/id="publicDataDetailPk"[^>]*value="([^"]+)"/) || [])[1] || null;
   const apiType = info['API 유형'] || null;
-  const found = Boolean(title && (endpoint || request.length));
+  // 표에서 못 읽었을 때만 swagger 명세를 쓴다.
+  const swagger = endpoint || request.length ? [] : parseSwaggerOperations(text);
+  const first = swagger[0];
+  const found = Boolean(title && (endpoint || request.length || first));
   // 못 읽은 이유를 구분해 호출부가 정확한 안내를 하게 한다
   const reason = found ? null : (apiType && !/REST/i.test(apiType) ? 'not_rest' : 'no_spec');
   const serviceUrl = info['서비스 URL'] || null;
@@ -82,11 +120,12 @@ export function parseOpenApiPage(html) {
     applications: info['활용신청 수'] || null,
     traffic: info['신청 가능 트래픽'] || null,
     approval: info['활용승인 절차'] || info['심의유형'] || null,
-    endpoint,
-    serviceUrl,
-    operations: parseOperations(text),
-    request: request.filter((r) => !/^service\s*key$/i.test(r.name)), // 서비스키는 서버가 자동 부착
-    response,
+    endpoint: first ? first.endpoint : endpoint,
+    serviceUrl: first ? first.endpoint.replace(/\/[^/]*$/, '') : serviceUrl,
+    operations: first ? swagger.map(({ id, name }) => ({ id, name })) : parseOperations(text),
+    request: (first ? first.request : request).filter((r) => !/^service\s*key$/i.test(r.name)), // 서비스키는 서버가 자동 부착
+    response: first ? first.response : response,
+    ...(first ? { swagger } : {}),
     found,
     reason,
   };
@@ -243,10 +282,14 @@ export async function fetchApiSpec(id, { operation, ...net } = {}) {
   const spec = { id: pk, pageUrl: url, ...parseOpenApiPage(await fetchPage(url, { ...net, what: '상세 페이지' })) };
   if (operation == null || operation === '') return spec;
   const q = String(operation).trim();
-  const op = spec.operations.find((o) => o.id === q) || spec.operations.find((o) => o.name.includes(q));
+  const op = spec.operations.find((o) => o.id === q) || spec.operations.find((o) => o.name.includes(q) || o.id.includes(q));
   if (!op) {
     throw portalError(`상세기능 '${q}' 을(를) 찾지 못했어요. 가능한 기능: ${spec.operations.map((o) => o.name).join(', ') || '(단일 기능)'}`,
       'Unknown operation; pick one of operations[] from describe_api.');
+  }
+  if (spec.swagger) {
+    const picked = spec.swagger.find((o) => o.id === op.id);
+    return { ...spec, operation: op, endpoint: picked.endpoint, request: picked.request.filter((r) => !/^service\s*key$/i.test(r.name)), response: picked.response };
   }
   if (!spec.detailPk) {
     throw portalError('기능별 명세 조회에 필요한 값을 페이지에서 찾지 못했어요. 포털 페이지에서 직접 확인하세요: ' + url,

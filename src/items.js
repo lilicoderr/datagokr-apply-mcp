@@ -33,7 +33,11 @@ export function extractItems(data) {
   let items = [];
   if (Array.isArray(itemsNode)) items = itemsNode;
   else if (itemsNode && typeof itemsNode === 'object') items = toArray(itemsNode.item ?? itemsNode.row ?? []);
-  else if (data?.response?.body?.item) items = toArray(data.response.body.item);
+  else {
+    // items 칸 없이 body.item 에 바로 담는 응답(response 감싸개가 있는 것과 없는 것 모두)
+    const direct = data.response?.body?.item ?? /** @type {any} */ (data).body?.item;
+    if (direct) items = toArray(direct);
+  }
 
   const num = (k) => { const v = findFirst(data, [k]); return v == null || v === '' ? null : Number(v); };
   return { items, totalCount: num('totalCount'), pageNo: num('pageNo'), numOfRows: num('numOfRows') };

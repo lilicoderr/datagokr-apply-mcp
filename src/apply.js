@@ -204,6 +204,10 @@ export async function applyInContext(ctx, { pk, purpose = DEFAULT_PURPOSE }) {
     // 개발계정 신청 폼으로 바로 이동 (활용신청 버튼의 window.open 대상과 동일)
     const formUrl = `${BASE}/tcs/dss/redirectDevAcountRequestForm.do?publicDataPk=${pk}&isBusinessApply=undefined`;
     let navError = /** @type {Error|null} */ (null);
+    // 실제 포털은 새 브라우저로 신청 양식에 바로 가면 양식이 안 열리는 경우가 있어, 마이페이지를 먼저 거친다.
+    await page.goto(MYPAGE, { waitUntil: 'networkidle', timeout: 40000 }).catch(() => {});
+    if (loginLost()) return needLogin();
+    dialogs.length = 0;
     await page.goto(formUrl, { waitUntil: 'networkidle', timeout: 40000 }).catch((e) => { navError = e; });
     if (loginLost()) return needLogin();
     const form = page.locator('textarea[name="prcusePurps"]');
@@ -356,12 +360,48 @@ export async function listMyApplications({ headless = true } = {}) {
         .filter((t) => /^\[(승인|신청|반려|중지)\]/.test(t) || (/_|서비스|조회|정보/.test(t) && t.length > 6 && t.length < 60));
       return { total, items: [...new Set(names)].slice(0, 30) };
     });
+    // 실제 포털은 신청 목록이 여러 쪽이다. 목록 칸이 보이면 끝 쪽까지 넘기며 모은다.
+    const paged = await collectListPages(page);
     // 상태 표시([승인] 등)가 있는 항목이 하나라도 있으면, 이름만 비슷한 메뉴/안내 링크는 버린다.
     const tagged = data.items.filter((t) => /^\[(승인|신청|반려|중지)\]/.test(t));
-    const items = tagged.length ? tagged : data.total === 0 ? [] : data.items;
+    const items = paged.items.length ? paged.items : tagged.length ? tagged : data.total === 0 ? [] : data.items;
     const parsed = parseApplicationItems(items);
-    return { ok: true, total: data.total, count: parsed.length, items, parsed, byStatus: countByStatus(parsed) };
+    return { ok: true, total: data.total, count: parsed.length, items, parsed, byStatus: countByStatus(parsed), truncated: paged.truncated };
   });
+}
+
+const APP_LINK = '.apply-result-link a';
+const MAX_LIST_PAGES = 50;
+
+// 목록 화면의 신청 항목을 fn_page(n) 쪽 번호를 따라가며 모은다. 같은 이름의 신청이 둘일 수 있어 중복 제거하지 않는다.
+async function collectListPages(page) {
+  const items = [];
+  for (let n = 1; n <= MAX_LIST_PAGES; n++) {
+    if (n > 1) {
+      const next = page.locator(`.krds-pagination a[href="javascript:fn_page(${n})"]`).first();
+      if (!(await next.count())) return { items, truncated: false };
+      try {
+        await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle', timeout: 40000 }), next.click()]);
+      } catch {
+        return { items, truncated: true };
+      }
+    }
+    const texts = await page.locator(APP_LINK).allInnerTexts();
+    items.push(...texts.map((t) => t.trim().replace(/\s+/g, ' ')).filter(Boolean));
+  }
+  return { items, truncated: true };
+}
+
+// 승인된 신청 하나의 상세 화면을 열어 일반 인증키를 읽는다. 아무것도 제출하지 않는다.
+async function readKeyFromDetail(page, extract) {
+  const approved = page.locator(APP_LINK, { hasText: '[승인]' }).first();
+  if (!(await approved.count())) return null;
+  try {
+    await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle', timeout: 40000 }), approved.click()]);
+  } catch {
+    return null;
+  }
+  return extract(await page.content());
 }
 
 // "[승인] 기상청_단기예보 조회서비스" → { status: '승인', name: '기상청_단기예보 조회서비스' }
@@ -389,7 +429,7 @@ export function toOpenApiUrl(idOrUrl) {
 
 // 마이페이지 > 개발계정에서 일반 인증키(Encoding/Decoding)를 읽는다. 기존 로그인 세션 재사용.
 // 반환값의 keys 는 호출한 쪽(도구)이 레지스트리에 저장하고, 어떤 출력에도 원문을 싣지 않는다.
-// ※ 라이브 포털 마크업 기준으로 검증되지 않았다 — 여러 후보 페이지를 순서대로 시도한다.
+// 실제 포털에서는 신청 상세 화면(readKeyFromDetail)에 키가 있다. 아래 후보 페이지는 그게 실패할 때의 대비책이다.
 const KEY_PAGES = [
   `${BASE}/iim/api/selectAPIAcountView.do`,
   `${BASE}/iim/api/selectAcountList.do`,
@@ -400,11 +440,23 @@ const MANUAL_KEY_HINT = '마이페이지 > 개발계정에서 일반 인증키�
 
 /** @returns {Promise<{ok:boolean, needLogin?:boolean, keys?:{encoding:string|null,decoding:string|null}, message:string}>} */
 export async function fetchServiceKey({ headless = true } = {}) {
-  const { extractServiceKeys, validateServiceKeys } = await import('./keyextract.js');
+  const { extractServiceKeys, extractDetailServiceKey, validateServiceKeys } = await import('./keyextract.js');
   let lastReason = null;
   return withContext({ headless }, async (ctx) => {
     const page = await ctx.newPage();
     try {
+      // 1순위: 신청 목록 → 승인 항목 상세 화면. 실패하면 아래 후보 페이지들을 훑는다.
+      const listGate = await gotoGated(page, `${BASE}/iim/api/selectAcountList.do`, { waitUntil: 'networkidle', timeout: 40000 })
+        .catch(() => ({ needLogin: isLoginUrl(page.url()) }));
+      if (listGate.needLogin) {
+        return { ok: false, needLogin: true, message: '로그인 세션이 없습니다. 먼저 apply_login.' };
+      }
+      const detail = await readKeyFromDetail(page, extractDetailServiceKey);
+      if (detail) {
+        const v = validateServiceKeys(detail);
+        if (v.ok) return { ok: true, keys: detail, message: '일반 인증키를 읽었습니다.' };
+        lastReason = v.reason;
+      }
       for (const url of KEY_PAGES) {
         const gate = await gotoGated(page, url, { waitUntil: 'networkidle', timeout: 40000 })
           .catch(() => ({ needLogin: isLoginUrl(page.url()) }));

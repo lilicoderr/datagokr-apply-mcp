@@ -5,7 +5,7 @@
 
 import { callApi as callApiRaw, hintEnFor, describeResultCode, isEncodedKey, RESULT_CODES } from './datago.js';
 import { extractItems, hasMore } from './items.js';
-import { fetchApiSpec, buildExampleParams, searchDatasets, findApplyTargets } from './portal.js';
+import { fetchApiSpec, buildExampleParams, searchDatasets, findApplyTargets, portalError } from './portal.js';
 import { cacheKey } from './cache.js';
 import { writeExport } from './export.js';
 import { assertSafeTargetResolved } from './security.js';
@@ -255,7 +255,8 @@ export function registerTools(server, { registry, fetchImpl, usage, sleep, logge
       limit: { type: 'number', description: '최대 개수 (기본 10, 상한 30)' },
     } },
   }, async (a) => {
-    const r = await findApplyTargets(a.keyword, { limit: Math.min(a.limit || 10, 30), fetchImpl });
+    if (!String(a.keyword || '').trim()) throw portalError('검색어(keyword)가 필요합니다.', 'keyword is required.');
+    const r = await findApplyTargets(a.keyword,{ limit: Math.min(a.limit || 10, 30), fetchImpl });
     if (!r.targets.length) {
       return structured({
         keyword: r.keyword, scanned: r.scanned, count: 0, targets: [],
