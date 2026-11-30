@@ -204,6 +204,10 @@ export async function applyInContext(ctx, { pk, purpose = DEFAULT_PURPOSE }) {
     // 개발계정 신청 폼으로 바로 이동 (활용신청 버튼의 window.open 대상과 동일)
     const formUrl = `${BASE}/tcs/dss/redirectDevAcountRequestForm.do?publicDataPk=${pk}&isBusinessApply=undefined`;
     let navError = /** @type {Error|null} */ (null);
+    // 실제 포털은 새 브라우저로 신청 양식에 바로 가면 양식이 안 열리는 경우가 있어, 마이페이지를 먼저 거친다.
+    await page.goto(MYPAGE, { waitUntil: 'networkidle', timeout: 40000 }).catch(() => {});
+    if (loginLost()) return needLogin();
+    dialogs.length = 0;
     await page.goto(formUrl, { waitUntil: 'networkidle', timeout: 40000 }).catch((e) => { navError = e; });
     if (loginLost()) return needLogin();
     const form = page.locator('textarea[name="prcusePurps"]');
