@@ -13,6 +13,9 @@ import { isPrivateHost } from './security.js';
 
 const DECODERS = { gzip: zlib.gunzipSync, 'x-gzip': zlib.gunzipSync, deflate: zlib.inflateSync, br: zlib.brotliDecompressSync };
 
+const MAX_BYTES = 50 * 1024 * 1024; // 응답(압축 해제 후 포함) 상한 — 악의적/오작동 서버가 메모리를 다 쓰지 못하게
+const tooBig = (max) => new Error(`응답이 너무 커요(${Math.round(max / 1048576)}MB 초과). 페이지 크기(numOfRows)를 줄이세요.`);
+
 const blocked = (host, address) => new Error(`${host} 가 내부/로컬 주소(${address})로 해석돼 호출하지 않아요.`);
 
 // net.connect 의 lookup 규약: options.all 이면 배열, 아니면 (address, family)
@@ -31,10 +34,10 @@ export function guardedLookup(lookup = dns.lookup) {
 /**
  * @param {string} url
  * @param {any} [init] { method, body, signal }
- * @param {{ env?: Record<string, string|undefined>, lookup?: any }} [opts]
+ * @param {{ env?: Record<string, string|undefined>, lookup?: any, maxBytes?: number }} [opts]
  * @returns {Promise<any>} fetch 응답의 부분집합 { ok, status, headers.get, text() }
  */
-export function pinnedFetch(url, init = {}, { env = process.env, lookup = dns.lookup } = {}) {
+export function pinnedFetch(url, init = {}, { env = process.env, lookup = dns.lookup, maxBytes = MAX_BYTES } = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
     const guard = env.DATAGO_ALLOW_LOCAL !== '1';
@@ -56,20 +59,25 @@ export function pinnedFetch(url, init = {}, { env = process.env, lookup = dns.lo
         return;
       }
       const chunks = [];
-      res.on('data', (c) => chunks.push(c));
+      let size = 0;
+      res.on('data', (c) => {
+        size += c.length;
+        if (size > maxBytes) { res.destroy(); reject(tooBig(maxBytes)); return; }
+        chunks.push(c);
+      });
       res.on('error', reject);
       res.on('end', () => {
         try {
           const decode = DECODERS[String(res.headers['content-encoding'] || '').toLowerCase()];
           const buf = Buffer.concat(chunks);
-          const body = new TextDecoder().decode(decode && buf.length ? decode(buf) : buf); // fetch 처럼 BOM 제거
+          const body = new TextDecoder().decode(decode && buf.length ? decode(buf, { maxOutputLength: maxBytes }) : buf); // fetch 처럼 BOM 제거
           resolve({
             ok: status >= 200 && status < 300,
             status,
             headers: { get: (n) => { const v = res.headers[String(n).toLowerCase()]; return v == null ? null : String(v); } },
             text: async () => body,
           });
-        } catch (e) { reject(e); }
+        } catch (e) { reject(e?.code === 'ERR_BUFFER_TOO_LARGE' ? tooBig(maxBytes) : e); }
       });
     });
     req.on('error', reject);

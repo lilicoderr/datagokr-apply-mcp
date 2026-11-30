@@ -2,6 +2,14 @@
 
 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/) 형식, [SemVer](https://semver.org/lang/ko/) 를 따릅니다.
 
+## [Unreleased]
+
+### 수정
+- 응답 본문에 크기 상한(50MB, 압축 해제 후 포함)을 둠 — 지나치게 큰 응답·gzip 폭탄이 메모리를 다 쓰지 못하게
+
+### 의존성
+- typescript 7.0, @types/node 26 로 올림(`buildQuery` 의 옵션 기본값 타입만 보강, 동작 변화 없음)
+
 ## [2.3.0]
 
 핵심 흐름(검색 → 명세 → 신청 → 키 → 호출)을 한 번에 도는 `use_api` 도구와 CLI `use` 를 추가했습니다. 도구는 22개가 됩니다. **실제 포털은 미검증**(로컬 가짜 포털 + 헤드리스 Chromium, 목으로만 확인).
