@@ -31,6 +31,7 @@ data.go.kr returns errors as **HTTP 200** with a `resultCode` in the body, so al
 | `ERROR-500` | 서버 오류 | no | - |
 | `INFO-100` | 인증키가 유효하지 않음 | no | 인증키가 유효하지 않아요. 서울 열린데이터광장 등 기관 자체 키가 필요한 API 일 수 있어요(공공데이터포털 키가 아님). |
 | `INFO-200` | 해당하는 데이터가 없음 | no | 조건에 맞는 데이터가 없어요. 범위를 넓혀 보세요. |
+| `K0` | 정상 | no | - |
 
 ## Transport-level conditions
 

@@ -15,6 +15,7 @@ import { scrubKey } from './security.js';
 // data.go.kr 공통 결과 코드 (OpenAPI 표준)
 export const RESULT_CODES = {
   '00': '정상',
+  K0: '정상', // 한국지역정보개발원 전국 통합데이터 계열
   '01': '어플리케이션 에러',
   '02': 'DB 에러',
   '03': '데이터 없음',
@@ -96,10 +97,10 @@ export function maskUrl(url) {
   return String(url).replace(/([?&]serviceKey=)[^&]*/gi, '$1***');
 }
 
-// 정상 응답 코드: 00/0000(표준), INFO-000(서울 열린데이터 계열), NORMAL_SERVICE/OK(일부 기관)
+// 정상 응답 코드: 00/0000(표준), K0(전국 통합데이터), INFO-000(서울 열린데이터 계열), NORMAL_SERVICE/OK(일부 기관)
 export function isSuccessCode(code) {
   const s = String(code ?? '').trim();
-  return /^0+$/.test(s) || s === '200' || /^INFO-000$/i.test(s) || /^(NORMAL[_ ]SERVICE|OK)\.?$/i.test(s);
+  return /^0+$/.test(s) || s === '200' || s === 'K0' || /^INFO-000$/i.test(s) || /^(NORMAL[_ ]SERVICE|OK)\.?$/i.test(s);
 }
 
 // 일시 장애라 재시도할 가치가 있는 resultCode (01 앱 에러, 02 DB 에러, 05 타임아웃)
