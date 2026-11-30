@@ -132,7 +132,7 @@ export function isEncodedKey(key) {
  * @param {any} [params]
  * @param {any} [serviceKey]
  */
-export function buildQuery(params = {}, serviceKey = undefined, { encodeKey } = {}) {
+export function buildQuery(params = {}, serviceKey = undefined, { encodeKey } = /** @type {{ encodeKey?: boolean }} */ ({})) {
   const parts = [];
   if (serviceKey) {
     const key = String(serviceKey);
